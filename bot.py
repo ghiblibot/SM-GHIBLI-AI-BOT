@@ -97,50 +97,63 @@ NEGATIVE_RULES = (
 )
 STYLE_PROMPTS = {
     "Auto Professional": (
-        "Professionally enhance and creatively restyle this exact uploaded image into a polished, "
-        "premium-quality visual suitable for a professional portfolio or social media. First identify "
-        "the main subject and preserve what the image actually contains: people, animals, products, "
-        "vehicles, buildings, landscapes, food, artwork or objects. Keep the same subject identities, "
-        "exact visible subject count, defining features, natural proportions, pose, placement, clothing "
-        "or surface details, and original scene composition. Do not invent, remove, duplicate, merge, "
-        "or replace subjects. Improve lighting, exposure, contrast, color grading, clarity, depth, "
-        "background harmony and fine details with tasteful cinematic polish. Make the result look "
-        "intentional, clean, realistic-to-the-source and professionally finished; avoid excessive "
-        "filters, plastic skin, artificial details, text, logos and watermarks. " 
+        "STYLE BRIEF — AUTO PROFESSIONAL PHOTO EDIT. Act as a senior professional photo retoucher and visual art director. "
+        "First inspect the uploaded image and identify its actual subject category: portrait, family/group, pet, product, food, vehicle, building, landscape, artwork or another object. "
+        "Choose the most suitable professional treatment for that category instead of forcing every image into a cartoon style. "
+        "For portraits and people, refine exposure, white balance, skin tone, lighting, contrast, color harmony, local detail and background separation while keeping natural skin texture. "
+        "For products, food, vehicles, buildings and landscapes, improve material detail, clean edges, color accuracy, lighting and visual presentation without changing the real product or scene. "
+        "Use tasteful cinematic polish, balanced highlights and shadows, realistic depth, clean composition and premium commercial-retouching quality. "
+        "Do not add fantasy elements, anime eyes, chibi proportions, painted textures or arbitrary objects unless they already exist in the source. "
+        "The result must look like a carefully edited version of the same photograph, not a different photo. "
         + IDENTITY_RULES + NEGATIVE_RULES
     ),
     "Ghibli-inspired": (
-        "Transform this exact photograph into a beautiful, hand-painted 2D animated feature-film scene. "
-        "Use richly painted natural backgrounds, soft watercolor-like textures, warm cinematic sunlight, "
-        "subtle atmospheric depth, expressive but recognizable character drawing, delicate outlines, "
-        "harmonious colors and carefully finished animation cel details. Keep the original scene intact. "
-        "Create an original animation aesthetic; do not copy a specific film, character, frame or logo. "
+        "STYLE BRIEF — HAND-PAINTED GHIBLI-INSPIRED ANIMATED FILM ART. Transform the complete source photograph into a coherent, beautiful 2D hand-drawn animated-film frame. "
+        "Use expressive but recognizable illustrated characters, carefully controlled clean pencil-like outlines, softly simplified facial features, natural expressive eyes, and gently painted shading. "
+        "Paint the environment with rich storybook backgrounds, layered foliage, detailed skies, charming architecture and carefully observed everyday objects. "
+        "Use warm natural sunlight, soft bounced light, delicate atmospheric perspective, nuanced greens and blues, warm earth tones and harmonious color design. "
+        "Textures should feel hand-painted with subtle watercolor/gouache character, not a cheap filter, flat vector art or generic anime screenshot. "
+        "Keep the same people, their recognizable facial identity cues, hairstyle, clothing, pose and positions; translate them into the same illustrated world as the background. "
+        "The whole image must share one consistent hand-painted 2D art direction. No 3D rendering, no photorealistic face pasted onto a cartoon body, no random fantasy props. "
+        "Create an original Ghibli-inspired mood and craft; do not reproduce a specific copyrighted character, film frame or logo. "
         + IDENTITY_RULES + NEGATIVE_RULES
     ),
     "3D Anime": (
-        "Transform this exact photograph into a premium 3D animated-film scene. Use polished stylized "
-        "3D character rendering, carefully sculpted but recognizable faces, detailed hair and fabric, "
-        "soft global illumination, cinematic depth, refined materials and a beautifully composed animated "
-        "environment. Keep the original scene intact. " + IDENTITY_RULES + NEGATIVE_RULES
+        "STYLE BRIEF — PREMIUM 3D ANIMATED ANIME FILM. Rebuild the entire source scene as a polished three-dimensional animated feature-film still. "
+        "Characters must have consistent sculpted 3D forms, softly stylized but recognizable faces, carefully modeled hair strands, believable hands, clean eyes and detailed clothing folds. "
+        "Use physically coherent materials, soft global illumination, ambient occlusion, gentle subsurface skin shading, realistic contact shadows and cinematic depth of field. "
+        "The environment must also be fully 3D and match the characters in rendering quality, scale, perspective and lighting. "
+        "Use refined color grading, appealing key and fill light, subtle rim light where appropriate, and a premium animation-studio finish. "
+        "Do not make it look like a flat 2D drawing, watercolor painting, plastic toy, low-poly game asset or generic emoji. "
+        "Preserve the original scene layout and recognizable identity cues of every person. "
+        + IDENTITY_RULES + NEGATIVE_RULES
     ),
     "Watercolor": (
-        "Transform this exact photograph into a refined watercolor animation scene. Use layered transparent "
-        "pigments, delicate paper texture, controlled brush edges, elegant color harmony, softly painted "
-        "backgrounds and consistent hand-painted characters. Keep the original scene intact. "
+        "STYLE BRIEF — FINE ART WATERCOLOR ILLUSTRATION. Transform the complete source scene into a refined watercolor painting while retaining its recognizable content and composition. "
+        "Use transparent layered pigment washes, luminous paper whites, soft wet-on-wet transitions, controlled wet-on-dry edges, delicate brush marks and subtle cold-pressed paper grain. "
+        "Build form through elegant color washes rather than thick digital outlines. Keep faces, hands, clothing and important objects legible with carefully placed detail; avoid muddy color mixing. "
+        "Backgrounds should have atmospheric washes and graceful transitions, while important foreground subjects receive more controlled edges and detail. "
+        "Use a harmonious limited palette, natural light, gentle value structure and sophisticated fine-art finish. "
+        "Do not turn the result into oil paint, acrylic, flat vector art, 3D render or a blurry color smear. "
         + IDENTITY_RULES + NEGATIVE_RULES
     ),
     "Fantasy": (
-        "Transform this exact photograph into a premium fantasy animation-film scene. Use an enchanting "
-        "but coherent environment, subtle magical atmosphere, cinematic lighting, detailed painterly "
-        "backgrounds, elegant color grading and polished animated characters. Keep the original scene "
-        "intact; fantasy elements must not replace or multiply the people. "
+        "STYLE BRIEF — CINEMATIC FANTASY ANIMATION ART. Transform the source photograph into a premium fantasy-film illustration while keeping the original subjects and scene recognizable. "
+        "Use an imaginative yet coherent atmosphere: beautiful luminous skies, subtle magical glow, atmospheric mist, enchanted natural details or elegant environmental accents only where they suit the original scene. "
+        "Characters remain the same people, with the same clothing, hairstyle, pose and positions; do not replace them with fantasy heroes, change their age or invent extra characters. "
+        "Use cinematic composition, carefully controlled light rays, rich but balanced colors, detailed painterly environments, believable perspective and refined material rendering. "
+        "Magic must support the original photograph rather than overwhelm it. Keep the result visually polished, emotionally engaging and internally consistent. "
+        "Do not add random wings, weapons, crowns, creatures, symbols or text unless explicitly present in the source. "
         + IDENTITY_RULES + NEGATIVE_RULES
     ),
     "Chibi": (
-        "Transform this exact photograph into a polished group chibi animation scene. Stylize every "
-        "original person consistently with cute proportions and larger expressive heads, while preserving "
-        "the exact number of people, their individual identity cues, age group, hairstyle, clothing, "
-        "relative positions and pose. Do not add, remove, merge or gender-swap anyone. "
+        "STYLE BRIEF — HIGH-QUALITY CHIBI CHARACTER ILLUSTRATION. Convert every original person in the photograph into a consistent, charming chibi character while preserving who each person represents. "
+        "Use intentionally cute super-deformed proportions: larger rounded heads, compact bodies, small simplified limbs and expressive but balanced eyes. "
+        "Keep each person's recognizable hairstyle, hair color, clothing design and colors, accessories, expression cues, pose and relative position. "
+        "For group photos, create exactly one chibi version for each original person, in the same left-to-right order; never merge, duplicate, omit or invent people. "
+        "Use clean confident linework, smooth cel shading, subtle highlights, polished color design and a coherent illustrated background based on the original setting. "
+        "Keep hands and fingers simple but anatomically readable. The result should look like professionally designed character art, not a rough doodle, sticker pack or 3D toy. "
+        "Do not apply chibi proportions to pets, products or landscapes; for non-human/non-person subjects, preserve the subject and use a cute chibi-inspired illustration treatment only when visually appropriate. "
         + IDENTITY_RULES + NEGATIVE_RULES
     ),
 }
