@@ -116,7 +116,7 @@ STYLE_PROMPTS = {
         "This is NOT photo retouching: do not preserve photographic skin texture and do not leave any part photorealistic. "
         "Every person, face, object and background element must become part of the same coherent professional cartoon artwork. "
         "Do not turn the result into Ghibli-specific watercolor unless Ghibli style is selected; Auto Professional has its own "
-        "premium anime-cartoon finish. " + IDENTITY_RULES + NEGATIVE_RULES
+        "premium anime-cartoon finish. " + IDENTITY_RULES
     ),
     "Ghibli-inspired": (
         "STYLE BRIEF — HAND-PAINTED GHIBLI-INSPIRED ANIMATED FILM ART. Transform the complete source photograph into a coherent, beautiful 2D hand-drawn animated-film frame. "
@@ -127,7 +127,7 @@ STYLE_PROMPTS = {
         "Keep the same people, their recognizable facial identity cues, hairstyle, clothing, pose and positions; translate them into the same illustrated world as the background. "
         "The whole image must share one consistent hand-painted 2D art direction. No 3D rendering, no photorealistic face pasted onto a cartoon body, no random fantasy props. "
         "Create an original Ghibli-inspired mood and craft; do not reproduce a specific copyrighted character, film frame or logo. "
-        + IDENTITY_RULES + NEGATIVE_RULES
+        + IDENTITY_RULES
     ),
     "3D Anime": (
         "STYLE BRIEF — PREMIUM 3D ANIMATED ANIME FILM. Rebuild the entire source scene as a polished three-dimensional animated feature-film still. "
@@ -137,7 +137,7 @@ STYLE_PROMPTS = {
         "Use refined color grading, appealing key and fill light, subtle rim light where appropriate, and a premium animation-studio finish. "
         "Do not make it look like a flat 2D drawing, watercolor painting, plastic toy, low-poly game asset or generic emoji. "
         "Preserve the original scene layout and recognizable identity cues of every person. "
-        + IDENTITY_RULES + NEGATIVE_RULES
+        + IDENTITY_RULES
     ),
     "Watercolor": (
         "STYLE BRIEF — FINE ART WATERCOLOR ILLUSTRATION. Transform the complete source scene into a refined watercolor painting while retaining its recognizable content and composition. "
@@ -146,7 +146,7 @@ STYLE_PROMPTS = {
         "Backgrounds should have atmospheric washes and graceful transitions, while important foreground subjects receive more controlled edges and detail. "
         "Use a harmonious limited palette, natural light, gentle value structure and sophisticated fine-art finish. "
         "Do not turn the result into oil paint, acrylic, flat vector art, 3D render or a blurry color smear. "
-        + IDENTITY_RULES + NEGATIVE_RULES
+        + IDENTITY_RULES
     ),
     "Fantasy": (
         "STYLE BRIEF — CINEMATIC FANTASY ANIMATION ART. Transform the source photograph into a premium fantasy-film illustration while keeping the original subjects and scene recognizable. "
@@ -155,7 +155,7 @@ STYLE_PROMPTS = {
         "Use cinematic composition, carefully controlled light rays, rich but balanced colors, detailed painterly environments, believable perspective and refined material rendering. "
         "Magic must support the original photograph rather than overwhelm it. Keep the result visually polished, emotionally engaging and internally consistent. "
         "Do not add random wings, weapons, crowns, creatures, symbols or text unless explicitly present in the source. "
-        + IDENTITY_RULES + NEGATIVE_RULES
+        + IDENTITY_RULES
     ),
     "Chibi": (
         "STYLE BRIEF — HIGH-QUALITY CHIBI CHARACTER ILLUSTRATION. Convert every original person in the photograph into a consistent, charming chibi character while preserving who each person represents. "
@@ -165,7 +165,7 @@ STYLE_PROMPTS = {
         "Use clean confident linework, smooth cel shading, subtle highlights, polished color design and a coherent illustrated background based on the original setting. "
         "Keep hands and fingers simple but anatomically readable. The result should look like professionally designed character art, not a rough doodle, sticker pack or 3D toy. "
         "Do not apply chibi proportions to pets, products or landscapes; for non-human/non-person subjects, preserve the subject and use a cute chibi-inspired illustration treatment only when visually appropriate. "
-        + IDENTITY_RULES + NEGATIVE_RULES
+        + IDENTITY_RULES
     ),
 }
 
@@ -308,11 +308,12 @@ async def generate_horde_image(image_data: bytes, style: str) -> bytes:
         "params": {
             "width": width,
             "height": height,
-            "steps": 16,
-            "cfg_scale": 7,
-            "denoising_strength": 0.42,
+            "steps": 24,
+            "cfg_scale": 7.5,
+            "denoising_strength": 0.58,
             "sampler_name": "k_euler",
             "n": 1,
+            "negative_prompt": NEGATIVE_RULES.removeprefix("### ").strip(),
         },
         "nsfw": False, "censor_nsfw": True, "r2": True, "replacement_filter": True, "dry_run": False,
     }
