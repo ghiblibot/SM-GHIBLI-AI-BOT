@@ -1,10 +1,12 @@
 services:
-  - type: worker
+  - type: web
     name: sm-ghibli-ai-bot
     runtime: python
-    plan: starter
+    plan: free
+    region: singapore
     buildCommand: pip install -r requirements.txt
-    startCommand: python bot.py
+    startCommand: uvicorn bot:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
     autoDeploy: true
     envVars:
       - key: BOT_TOKEN
@@ -13,3 +15,5 @@ services:
         sync: false
       - key: SUPPORT_USERNAME
         value: akifahmmed12_2_0
+      - key: IMAGE_MODEL
+        value: gpt-image-2.6-sunburst
