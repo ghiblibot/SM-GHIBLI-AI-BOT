@@ -39,6 +39,7 @@ logging.basicConfig(
     level=logging.INFO,
 )
 log = logging.getLogger("sm-ghibli-ai-bot")
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 HORDE_API_KEY = os.getenv("HORDE_API_KEY", "0000000000").strip() or "0000000000"
@@ -136,7 +137,7 @@ def prepare_horde_source(image_data: bytes) -> tuple[str, int, int]:
     try:
         with Image.open(io.BytesIO(image_data)) as opened:
             source = ImageOps.exif_transpose(opened).convert("RGB")
-            source.thumbnail((768, 768), Image.Resampling.LANCZOS)
+            source.thumbnail((576, 576), Image.Resampling.LANCZOS)
             width = max(64, int(round(source.width / 64)) * 64)
             height = max(64, int(round(source.height / 64)) * 64)
             if (width, height) != source.size:
@@ -216,7 +217,7 @@ async def generate_horde_image(image_data: bytes, style: str) -> bytes:
         "params": {
             "width": width,
             "height": height,
-            "steps": 30,
+            "steps": 20,
             "cfg_scale": 7,
             "denoising_strength": 0.42,
             "sampler_name": "k_euler",
