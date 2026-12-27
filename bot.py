@@ -244,7 +244,7 @@ async def get_image_bytes(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
 def progress_message(percent: int, detail: str = "AI is creating your artwork") -> str:
     # This is an estimated progress indicator; the image API does not expose real percentages.
-    percent = max(1, min(99, int(percent)))
+    percent = max(1, min(100, int(percent)))
     filled = percent // 10
     bar = "🟩" * filled + "⬜" * (10 - filled)
     return (
