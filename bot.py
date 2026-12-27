@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 import uvicorn
 
 from dotenv import load_dotenv
-from openai import AsyncOpenAI
+import httpx
 from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -40,9 +40,11 @@ logging.basicConfig(
 log = logging.getLogger("sm-ghibli-ai-bot")
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
+HORDE_API_KEY = os.getenv("HORDE_API_KEY", "0000000000").strip() or "0000000000"
+HORDE_API_BASE = "https://aihorde.net/api/v2"
+HORDE_CLIENT_AGENT = "SM-GHIBLI-AI-BOT:1.0:github.com/ghiblibot/SM-GHIBLI-AI-BOT"
 SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "akifahmmed12_2_0").strip().lstrip("@")
-IMAGE_MODEL = os.getenv("IMAGE_MODEL", "gpt-image-2.6-sunburst").strip()
+HORDE_MAX_WAIT_SECONDS = int(os.getenv("HORDE_MAX_WAIT_SECONDS", "900"))
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 PENDING_TTL_SECONDS = 20 * 60
 
@@ -103,11 +105,53 @@ STYLE_PROMPTS = {
     ),
 }
 
-client = (
-    AsyncOpenAI(api_key=OPENAI_API_KEY, timeout=180.0, max_retries=2)
-    if OPENAI_API_KEY
-    else None
-)
+HORDE_HEADERS = {"apikey": HORDE_API_KEY, "Client-Agent": HORDE_CLIENT_AGENT}
+
+async def generate_horde_image(image_data: bytes, style: str) -> bytes:
+    """Submit an img2img job to AI Horde and retrieve its result."""
+    source_image = base64.b64encode(image_data).decode("ascii")
+    payload = {
+        "prompt": STYLE_PROMPTS[style],
+        "source_image": source_image,
+        "source_processing": "img2img",
+        "params": {"width": 512, "height": 512, "steps": 25, "cfg_scale": 7, "denoising_strength": 0.55, "sampler_name": "k_euler", "n": 1},
+        "nsfw": False, "censor_nsfw": True, "r2": True, "replacement_filter": True, "dry_run": False,
+    }
+    timeout = httpx.Timeout(60.0, connect=20.0)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as session:
+        submit = await session.post(f"{HORDE_API_BASE}/generate/async", headers=HORDE_HEADERS, json=payload)
+        if submit.status_code not in (200, 202):
+            raise RuntimeError(f"AI Horde rejected request ({submit.status_code}): {submit.text[:500]}")
+        request_id = submit.json().get("id")
+        if not request_id:
+            raise RuntimeError("AI Horde returned no request ID.")
+        deadline = time.monotonic() + HORDE_MAX_WAIT_SECONDS
+        while time.monotonic() < deadline:
+            await asyncio.sleep(3)
+            check = await session.get(f"{HORDE_API_BASE}/generate/check/{request_id}", headers=HORDE_HEADERS)
+            if check.status_code != 200:
+                raise RuntimeError(f"AI Horde status check failed ({check.status_code}): {check.text[:300]}")
+            state = check.json()
+            if state.get("faulted"): raise RuntimeError(f"AI Horde job faulted: {state}")
+            if state.get("done"): break
+        else:
+            raise TimeoutError("AI Horde queue timed out; please try again later.")
+        response = await session.get(f"{HORDE_API_BASE}/generate/status/{request_id}", headers=HORDE_HEADERS)
+        response.raise_for_status()
+        result = response.json()
+        if result.get("faulted"): raise RuntimeError(f"AI Horde generation faulted: {result}")
+        generations = result.get("generations") or []
+        if not generations or not generations[0].get("img"): raise RuntimeError("AI Horde returned no image.")
+        image_value = generations[0]["img"]
+        if image_value.startswith("data:image/"): image_value = image_value.split(",", 1)[1]
+        if image_value.startswith(("http://", "https://")):
+            download = await session.get(image_value)
+            download.raise_for_status()
+            generated = download.content
+        else:
+            generated = base64.b64decode(image_value, validate=True)
+        if not generated: raise RuntimeError("AI Horde returned an empty image.")
+        return generated
 
 
 def main_keyboard() -> ReplyKeyboardMarkup:
@@ -299,12 +343,6 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             reply_markup=main_keyboard(),
         )
         return
-    if client is None:
-        await update.effective_message.reply_text(
-            "⚙️ AI image generation is not configured yet. Please try again later."
-        )
-        return
-
     locks = get_user_locks(context)
     lock = locks.setdefault(user.id, asyncio.Lock())
     if lock.locked():
@@ -326,16 +364,7 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         )
         try:
             image_data, filename, mime_type = await get_image_bytes(update, context)
-            result = await client.images.edit(
-                model=IMAGE_MODEL,
-                image=(filename, image_data, mime_type),
-                prompt=STYLE_PROMPTS[style],
-                size="1024x1024",
-                quality="high",
-            )
-            if not result.data or not result.data[0].b64_json:
-                raise RuntimeError("The image API returned no image data.")
-            generated = base64.b64decode(result.data[0].b64_json, validate=True)
+            generated = await generate_horde_image(image_data, style)
             progress_stop.set()
             await progress_task
             await status_message.edit_text(
@@ -434,9 +463,6 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
 def build_telegram_application() -> Application:
     if not BOT_TOKEN:
         raise RuntimeError("BOT_TOKEN environment variable is required")
-    if not OPENAI_API_KEY:
-        log.warning("OPENAI_API_KEY is missing; image editing is disabled until configured")
-
     telegram_app = Application.builder().token(BOT_TOKEN).build()
     telegram_app.add_handler(CommandHandler("start", start))
     telegram_app.add_handler(CommandHandler("cancel", cancel))
