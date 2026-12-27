@@ -1,16 +1,28 @@
+import asyncio
+import base64
 import io
 import logging
 import os
-from typing import Optional
+import time
+from typing import Any
 
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
 from telegram import (
-    InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton,
-    ReplyKeyboardMarkup, Update,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    ReplyKeyboardMarkup,
+    Update,
 )
+from telegram.error import TelegramError
 from telegram.ext import (
-    Application, CommandHandler, ContextTypes, MessageHandler, filters,
+    Application,
+    CallbackQueryHandler,
+    CommandHandler,
+    ContextTypes,
+    MessageHandler,
+    filters,
 )
 
 load_dotenv()
@@ -22,7 +34,10 @@ log = logging.getLogger("sm-ghibli-ai-bot")
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
-SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "akifahmmed12_2_0").lstrip("@")
+SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "akifahmmed12_2_0").strip().lstrip("@")
+IMAGE_MODEL = os.getenv("IMAGE_MODEL", "gpt-image-2.6-sunburst").strip()
+MAX_IMAGE_BYTES = 20 * 1024 * 1024
+PENDING_TTL_SECONDS = 20 * 60
 
 CHANNELS = [
     ("GEN_Z_TEAM_BD", "@GEN_Z_TEAM_BD", "https://t.me/GEN_Z_TEAM_BD"),
@@ -30,60 +45,66 @@ CHANNELS = [
     ("SM_TEAM_BD", "@SM_TEAM_BD", "https://t.me/SM_TEAM_BD"),
 ]
 
-# Button order and requested color sequence: red, blue, green, red, blue, green.
 STYLE_BUTTONS = {
-    "🎨 CREATE GHIBLI PHOTO": ("Ghibli-inspired", "danger"),
-    "✨ CREATE 3D ANIME PHOTO": ("3D Anime", "primary"),
-    "🖌️ CREATE WATERCOLOR PHOTO": ("Watercolor", "success"),
-    "🌟 CREATE FANTASY PHOTO": ("Fantasy", "danger"),
-    "🥰 CREATE CHIBI PHOTO": ("Chibi", "primary"),
+    "🎨 CREATE GHIBLI PHOTO": "Ghibli-inspired",
+    "✨ CREATE 3D ANIME PHOTO": "3D Anime",
+    "🖌️ CREATE WATERCOLOR PHOTO": "Watercolor",
+    "🌟 CREATE FANTASY PHOTO": "Fantasy",
+    "🥰 CREATE CHIBI PHOTO": "Chibi",
 }
 BUTTON_ROWS = [
     ["🎨 CREATE GHIBLI PHOTO", "✨ CREATE 3D ANIME PHOTO"],
     ["🖌️ CREATE WATERCOLOR PHOTO", "🌟 CREATE FANTASY PHOTO"],
     ["🥰 CREATE CHIBI PHOTO", "🆘 SUPPORT"],
 ]
+
+IDENTITY_RULES = (
+    "This is an EDIT of the supplied real person's photo, not a new character or a new person. "
+    "Keep the same recognizable person. Preserve facial identity and geometry, eye shape and spacing, "
+    "nose, mouth, jawline, skin tone, apparent age, hairstyle, expression, body proportions, pose, "
+    "clothing, camera angle, and framing as closely as the requested art style allows. "
+    "Do not beautify into a different person, change gender or age, add people, or replace the subject. "
+    "Apply the requested visual treatment to the supplied image itself. A perfect identity match "
+    "cannot be guaranteed, but identity preservation is the highest priority."
+)
 STYLE_PROMPTS = {
     "Ghibli-inspired": (
-        "Transform the person in the input photo into an original, whimsical "
-        "hand-painted Japanese fantasy animation portrait. Use warm natural light, "
-        "soft painterly backgrounds, expressive yet faithful facial features, "
-        "rich environmental detail, gentle colors, and a magical cozy atmosphere. "
-        "Preserve the person's recognizable identity, pose, clothing, and framing. "
-        "Do not copy any specific film, character, or existing artwork."
+        "Restyle the supplied photo as an original, whimsical, hand-painted Japanese fantasy-animation "
+        "illustration. Use soft painterly backgrounds, warm natural light, lush environmental details, "
+        "gentle colors, expressive hand-painted textures, and a cozy magical atmosphere. "
+        "Do not reproduce any specific film frame, character, logo, or existing artwork. " + IDENTITY_RULES
     ),
     "3D Anime": (
-        "Turn the person into a polished 3D anime character portrait with appealing "
-        "expressive eyes, detailed hair, soft cinematic lighting, dimensional materials, "
-        "and a clean richly rendered background. Preserve recognizable identity and pose."
+        "Restyle the supplied photo as a polished 3D anime illustration with dimensional materials, "
+        "expressive but faithful eyes, detailed hair, soft cinematic lighting, and a refined background. "
+        + IDENTITY_RULES
     ),
     "Watercolor": (
-        "Recreate the person as a beautiful traditional watercolor illustration, "
-        "visible paper texture, delicate pigment blooms, soft layered washes, "
-        "natural colors, and carefully preserved facial likeness and pose."
+        "Restyle the supplied photo as a traditional watercolor painting with visible paper grain, "
+        "delicate pigment blooms, soft layered washes, natural colors, and fine brush detail. "
+        + IDENTITY_RULES
     ),
     "Fantasy": (
-        "Transform the person into an original fantasy-anime hero portrait with "
-        "subtle magical atmosphere, elegant glowing particles, imaginative scenery, "
-        "cinematic light, detailed clothing, and a faithful recognizable likeness."
+        "Restyle the supplied photo as an original fantasy-animation portrait with imaginative scenery, "
+        "subtle magical light, elegant glowing particles, rich atmosphere, and detailed painterly textures. "
+        + IDENTITY_RULES
     ),
     "Chibi": (
-        "Create a cute high-quality chibi illustration of the person with a small "
-        "stylized body, larger expressive head, charming facial expression, clean "
-        "colorful rendering, and recognizable hairstyle, outfit, and identity."
+        "Restyle the supplied photo as a cute, high-quality chibi illustration. Keep the same person's "
+        "recognizable face, hairstyle, skin tone, and outfit while using a small stylized body and a larger "
+        "expressive head. Do not substitute another person. " + IDENTITY_RULES
     ),
 }
 
-client: Optional[AsyncOpenAI] = AsyncOpenAI(api_key=OPENAI_API_KEY) if OPENAI_API_KEY else None
-# Per-process pending result cache. A verified user receives this exact generated image;
-# verification never triggers a second generation.
-pending_images: dict[int, bytes] = {}
-user_styles: dict[int, str] = {}
+client = (
+    AsyncOpenAI(api_key=OPENAI_API_KEY, timeout=180.0, max_retries=2)
+    if OPENAI_API_KEY
+    else None
+)
 
 
 def main_keyboard() -> ReplyKeyboardMarkup:
-    # Telegram ReplyKeyboard buttons do not expose reliable per-button colors
-    # in all clients. Keep the requested ordering and labels consistent.
+    # Telegram ReplyKeyboard buttons do not reliably support per-button colors.
     return ReplyKeyboardMarkup(
         [[KeyboardButton(label) for label in row] for row in BUTTON_ROWS],
         resize_keyboard=True,
@@ -99,20 +120,20 @@ def prompt_message(style: str) -> str:
             "Send me a photo, and I'll transform it into a Ghibli-style masterpiece for you. ✨\n\n"
             "Upload your photo below to start the transformation:"
         )
-    title = {
+    titles = {
         "3D Anime": "3D Anime Art Creation",
         "Watercolor": "Watercolor Art Creation",
         "Fantasy": "Fantasy Art Creation",
         "Chibi": "Chibi Art Creation",
-    }[style]
+    }
     return (
-        f"🎨 {title}\n\n"
+        f"🎨 {titles[style]}\n\n"
         f"Send me a photo, and I'll transform it into a beautiful {style} artwork for you. ✨\n\n"
         "Upload your photo below to start the transformation:"
     )
 
 
-async def missing_channels(bot, user_id: int) -> list[tuple[str, str, str]]:
+async def missing_channels(bot: Any, user_id: int) -> list[tuple[str, str, str]]:
     missing = []
     for channel in CHANNELS:
         _, chat_id, _ = channel
@@ -120,38 +141,53 @@ async def missing_channels(bot, user_id: int) -> list[tuple[str, str, str]]:
             member = await bot.get_chat_member(chat_id=chat_id, user_id=user_id)
             if member.status in ("left", "kicked"):
                 missing.append(channel)
-        except Exception:
+            elif member.status == "restricted" and not getattr(member, "is_member", False):
+                missing.append(channel)
+        except TelegramError:
             log.exception("Membership check failed for %s", chat_id)
-            # Fail closed: a permission/configuration error must not bypass the gate.
+            # Fail closed: never bypass the membership gate when Telegram rejects a check.
             missing.append(channel)
     return missing
 
 
 def join_markup(missing: list[tuple[str, str, str]]) -> InlineKeyboardMarkup:
     rows = [
-        [InlineKeyboardButton(f"📢 JOIN {i}", url=url)]
-        for i, (_, _, url) in enumerate(missing, start=1)
+        [InlineKeyboardButton(f"📢 JOIN {channel[0]}", url=channel[2])]
+        for channel in missing
     ]
     rows.append([InlineKeyboardButton("✅ VERIFY JOIN", callback_data="verify_join")])
     return InlineKeyboardMarkup(rows)
+
+
+def get_user_locks(context: ContextTypes.DEFAULT_TYPE) -> dict[int, asyncio.Lock]:
+    return context.application.bot_data.setdefault("user_locks", {})
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     context.user_data.pop("selected_style", None)
     await update.effective_message.reply_text(
         "👋 Welcome to SM Ghibli AI Bot!\n\n"
-        "Choose one of the five photo styles below, then upload your photo. ✨",
+        "Choose one of the five photo styles below, then upload your original photo. ✨",
+        reply_markup=main_keyboard(),
+    )
+
+
+async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    context.user_data.pop("selected_style", None)
+    await update.effective_message.reply_text(
+        "🛑 Current photo selection cancelled. Choose a style whenever you're ready.",
         reply_markup=main_keyboard(),
     )
 
 
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    text = (update.effective_message.text or "").strip()
-    user_id = update.effective_user.id
-
-    if text == "🆘 SUPPORT":
+    message_text = (update.effective_message.text or "").strip()
+    if message_text == "🆘 SUPPORT":
         markup = InlineKeyboardMarkup([[
-            InlineKeyboardButton("🆘 OPEN SUPPORT PROFILE", url=f"https://t.me/{SUPPORT_USERNAME}")
+            InlineKeyboardButton(
+                "🆘 OPEN SUPPORT PROFILE",
+                url=f"https://t.me/{SUPPORT_USERNAME}",
+            )
         ]])
         await update.effective_message.reply_text(
             "🆘 Need help? Contact our support team using the button below.",
@@ -159,17 +195,44 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         )
         return
 
-    if text in STYLE_BUTTONS:
-        style, _requested_color = STYLE_BUTTONS[text]
+    style = STYLE_BUTTONS.get(message_text)
+    if style:
         context.user_data["selected_style"] = style
-        user_styles[user_id] = style
-        await update.effective_message.reply_text(prompt_message(style), reply_markup=main_keyboard())
+        await update.effective_message.reply_text(
+            prompt_message(style),
+            reply_markup=main_keyboard(),
+        )
         return
 
     await update.effective_message.reply_text(
         "ℹ️ Please choose a photo style from the menu, then send your photo.",
         reply_markup=main_keyboard(),
     )
+
+
+async def get_image_bytes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> tuple[bytes, str, str]:
+    message = update.effective_message
+    if message.photo:
+        telegram_file = await context.bot.get_file(message.photo[-1].file_id)
+        filename, mime_type = "user-photo.jpg", "image/jpeg"
+    elif message.document and (message.document.mime_type or "").startswith("image/"):
+        if message.document.file_size and message.document.file_size > MAX_IMAGE_BYTES:
+            raise ValueError("The image is larger than 20 MB.")
+        telegram_file = await context.bot.get_file(message.document.file_id)
+        mime_type = message.document.mime_type or "image/jpeg"
+        extension = "png" if mime_type == "image/png" else "webp" if mime_type == "image/webp" else "jpg"
+        filename = f"user-photo.{extension}"
+    else:
+        raise ValueError("Please send a photo or an image file.")
+
+    output = io.BytesIO()
+    await telegram_file.download_to_memory(out=output)
+    image_data = output.getvalue()
+    if not image_data:
+        raise ValueError("The uploaded image is empty.")
+    if len(image_data) > MAX_IMAGE_BYTES:
+        raise ValueError("The image is larger than 20 MB.")
+    return image_data, filename, mime_type
 
 
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -187,44 +250,58 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         )
         return
 
-    await update.effective_message.reply_text("⏳ Your photo is being transformed. Please wait...")
-    try:
-        photo = update.effective_message.photo[-1]
-        tg_file = await context.bot.get_file(photo.file_id)
-        source = io.BytesIO()
-        await tg_file.download_to_memory(out=source)
-        source.seek(0)
-        source.name = "user-photo.jpg"
-
-        result = await client.images.edit(
-            model="gpt-image-2.6-flare",
-            image=source,
-            prompt=STYLE_PROMPTS[style],
-            size="1024x1024",
-            quality="medium",
-        )
-        image_bytes = __import__("base64").b64decode(result.data[0].b64_json)
-        missing = await missing_channels(context.bot, user.id)
-        if missing:
-            pending_images[user.id] = image_bytes
-            await update.effective_message.reply_text(
-                "🔒 Your artwork is ready! Join the channel(s) below, then tap VERIFY JOIN. "
-                "Your photo will be sent after verification.",
-                reply_markup=join_markup(missing),
-            )
-        else:
-            await update.effective_message.reply_photo(
-                photo=io.BytesIO(image_bytes),
-                caption=f"✨ Your {style} photo is ready!",
-                reply_markup=main_keyboard(),
-            )
-            context.user_data.pop("selected_style", None)
-    except Exception:
-        log.exception("Photo generation failed for user %s", user.id)
+    locks = get_user_locks(context)
+    lock = locks.setdefault(user.id, asyncio.Lock())
+    if lock.locked():
         await update.effective_message.reply_text(
-            "❌ Sorry, the photo could not be generated right now. Please try again later.",
-            reply_markup=main_keyboard(),
+            "⏳ Your previous photo is still processing. Please wait for it to finish."
         )
+        return
+
+    async with lock:
+        status_message = await update.effective_message.reply_text(
+            "⏳ Editing your original photo. I'll preserve your likeness as closely as possible..."
+        )
+        try:
+            image_data, filename, mime_type = await get_image_bytes(update, context)
+            result = await client.images.edit(
+                model=IMAGE_MODEL,
+                image=(filename, image_data, mime_type),
+                prompt=STYLE_PROMPTS[style],
+                size="1024x1024",
+                quality="high",
+            )
+            if not result.data or not result.data[0].b64_json:
+                raise RuntimeError("The image API returned no image data.")
+            generated = base64.b64decode(result.data[0].b64_json, validate=True)
+
+            missing = await missing_channels(context.bot, user.id)
+            if missing:
+                context.application.bot_data.setdefault("pending_images", {})[user.id] = {
+                    "image": generated,
+                    "style": style,
+                    "expires_at": time.time() + PENDING_TTL_SECONDS,
+                }
+                await status_message.edit_text(
+                    "🔒 Your artwork is ready! Join the required channel(s) below, then tap VERIFY JOIN. "
+                    "I'll send this same generated image after verification.",
+                    reply_markup=join_markup(missing),
+                )
+            else:
+                await update.effective_message.reply_photo(
+                    photo=io.BytesIO(generated),
+                    caption=f"✨ Your {style} photo is ready!",
+                    reply_markup=main_keyboard(),
+                )
+                context.user_data.pop("selected_style", None)
+                await status_message.delete()
+        except ValueError as exc:
+            await status_message.edit_text(f"⚠️ {exc}")
+        except Exception:
+            log.exception("Photo edit failed for user %s", user.id)
+            await status_message.edit_text(
+                "❌ Sorry, the photo could not be edited right now. Please try again later."
+            )
 
 
 async def verify_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -239,36 +316,51 @@ async def verify_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         )
         return
 
-    image_bytes = pending_images.pop(user_id, None)
-    if image_bytes is None:
+    pending = context.application.bot_data.setdefault("pending_images", {})
+    item = pending.get(user_id)
+    if not item or item["expires_at"] < time.time():
+        pending.pop(user_id, None)
         await query.edit_message_text(
-            "✅ Membership verified! Please choose a style and upload a photo to begin."
+            "⌛ Your pending photo has expired. Please choose a style and upload the photo again."
         )
         return
 
     await query.edit_message_text("✅ Membership verified! Sending your artwork...")
-    style = user_styles.get(user_id, "Ghibli-inspired")
-    await context.bot.send_photo(
-        chat_id=user_id,
-        photo=io.BytesIO(image_bytes),
-        caption=f"✨ Your {style} photo is ready!",
-        reply_markup=main_keyboard(),
-    )
-    context.user_data.pop("selected_style", None)
+    try:
+        await context.bot.send_photo(
+            chat_id=user_id,
+            photo=io.BytesIO(item["image"]),
+            caption=f"✨ Your {item['style']} photo is ready!",
+            reply_markup=main_keyboard(),
+        )
+        pending.pop(user_id, None)
+        context.user_data.pop("selected_style", None)
+    except Exception:
+        log.exception("Could not deliver pending image to user %s", user_id)
+        await context.bot.send_message(
+            chat_id=user_id,
+            text="⚠️ I couldn't send your photo. Please tap VERIFY JOIN again.",
+            reply_markup=main_keyboard(),
+        )
+
+
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    log.error("Unhandled Telegram bot error", exc_info=context.error)
 
 
 def main() -> None:
     if not BOT_TOKEN:
         raise RuntimeError("BOT_TOKEN environment variable is required")
     if not OPENAI_API_KEY:
-        log.warning("OPENAI_API_KEY is missing; photo generation will remain disabled")
+        log.warning("OPENAI_API_KEY is missing; image editing is disabled until configured")
+
     app = Application.builder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(MessageHandler(filters.PHOTO, handle_photo))
+    app.add_handler(CommandHandler("cancel", cancel))
+    app.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, handle_photo))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
-    app.add_handler(__import__("telegram.ext", fromlist=["CallbackQueryHandler"]).CallbackQueryHandler(
-        verify_callback, pattern="^verify_join$"
-    ))
+    app.add_handler(CallbackQueryHandler(verify_callback, pattern="^verify_join$"))
+    app.add_error_handler(error_handler)
     log.info("SM Ghibli AI Bot starting with long polling")
     app.run_polling(allowed_updates=Update.ALL_TYPES)
 
