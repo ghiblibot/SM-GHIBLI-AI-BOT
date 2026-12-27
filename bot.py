@@ -68,40 +68,61 @@ BUTTON_ROWS = [
 ]
 
 IDENTITY_RULES = (
-    "This is an EDIT of the supplied real person's photo, not a new character or a new person. "
-    "Keep the same recognizable person. Preserve facial identity and geometry, eye shape and spacing, "
-    "nose, mouth, jawline, skin tone, apparent age, hairstyle, expression, body proportions, pose, "
-    "clothing, camera angle, and framing as closely as the requested art style allows. "
-    "Do not beautify into a different person, change gender or age, add people, or replace the subject. "
-    "Apply the requested visual treatment to the supplied image itself. A perfect identity match "
-    "cannot be guaranteed, but identity preservation is the highest priority."
+    "STRICT SOURCE-IMAGE PRESERVATION: create a faithful cartoon restyling of the exact uploaded scene, "
+    "not a reinterpretation and not a newly invented cast. Preserve EVERY original person individually. "
+    "Keep the exact number of people and their left-to-right order, relative positions, distance, pose, "
+    "body proportions, age group, perceived gender presentation, hairstyle, clothing colors and distinctive "
+    "facial features. A child must remain the same child; an adult must remain the same adult. Never turn "
+    "boys into girls or girls into boys, never merge people, duplicate people, remove anyone, or add anyone. "
+    "Keep the original camera angle, crop, perspective, foreground/background arrangement and important "
+    "objects. Convert the WHOLE scene consistently into a polished, professional animated-film frame: "
+    "coherent character design, clean expressive linework, carefully painted backgrounds, appealing color "
+    "grading, dimensional soft lighting, natural shadows, detailed fabrics and hair, clean anatomy, "
+    "cinematic composition. This is a style transformation of the source photo, not face replacement. "
+    "Identity, subject count and scene layout take priority over decorative creativity."
+)
+NEGATIVE_RULES = (
+    "### extra people, fewer people, duplicate person, cloned face, merged people, gender swap, "
+    "boy changed into girl, girl changed into boy, child changed into adult, adult changed into child, "
+    "different identity, face swap, unrelated characters, random characters, changed clothes, "
+    "changed pose, rearranged group, missing person, extra head, extra face, extra arms, extra fingers, "
+    "deformed hands, distorted face, asymmetrical eyes, blurry face, photorealistic face on cartoon body, "
+    "inconsistent art style, messy composition, text, watermark, logo, low quality, jpeg artifacts"
 )
 STYLE_PROMPTS = {
     "Ghibli-inspired": (
-        "Restyle the supplied photo as an original, whimsical, hand-painted Japanese fantasy-animation "
-        "illustration. Use soft painterly backgrounds, warm natural light, lush environmental details, "
-        "gentle colors, expressive hand-painted textures, and a cozy magical atmosphere. "
-        "Do not reproduce any specific film frame, character, logo, or existing artwork. " + IDENTITY_RULES
+        "Transform this exact photograph into a beautiful, hand-painted 2D animated feature-film scene. "
+        "Use richly painted natural backgrounds, soft watercolor-like textures, warm cinematic sunlight, "
+        "subtle atmospheric depth, expressive but recognizable character drawing, delicate outlines, "
+        "harmonious colors and carefully finished animation cel details. Keep the original scene intact. "
+        "Create an original animation aesthetic; do not copy a specific film, character, frame or logo. "
+        + IDENTITY_RULES + NEGATIVE_RULES
     ),
     "3D Anime": (
-        "Restyle the supplied photo as a polished 3D anime illustration with dimensional materials, "
-        "expressive but faithful eyes, detailed hair, soft cinematic lighting, and a refined background. "
-        + IDENTITY_RULES
+        "Transform this exact photograph into a premium 3D animated-film scene. Use polished stylized "
+        "3D character rendering, carefully sculpted but recognizable faces, detailed hair and fabric, "
+        "soft global illumination, cinematic depth, refined materials and a beautifully composed animated "
+        "environment. Keep the original scene intact. " + IDENTITY_RULES + NEGATIVE_RULES
     ),
     "Watercolor": (
-        "Restyle the supplied photo as a traditional watercolor painting with visible paper grain, "
-        "delicate pigment blooms, soft layered washes, natural colors, and fine brush detail. "
-        + IDENTITY_RULES
+        "Transform this exact photograph into a refined watercolor animation scene. Use layered transparent "
+        "pigments, delicate paper texture, controlled brush edges, elegant color harmony, softly painted "
+        "backgrounds and consistent hand-painted characters. Keep the original scene intact. "
+        + IDENTITY_RULES + NEGATIVE_RULES
     ),
     "Fantasy": (
-        "Restyle the supplied photo as an original fantasy-animation portrait with imaginative scenery, "
-        "subtle magical light, elegant glowing particles, rich atmosphere, and detailed painterly textures. "
-        + IDENTITY_RULES
+        "Transform this exact photograph into a premium fantasy animation-film scene. Use an enchanting "
+        "but coherent environment, subtle magical atmosphere, cinematic lighting, detailed painterly "
+        "backgrounds, elegant color grading and polished animated characters. Keep the original scene "
+        "intact; fantasy elements must not replace or multiply the people. "
+        + IDENTITY_RULES + NEGATIVE_RULES
     ),
     "Chibi": (
-        "Restyle the supplied photo as a cute, high-quality chibi illustration. Keep the same person's "
-        "recognizable face, hairstyle, skin tone, and outfit while using a small stylized body and a larger "
-        "expressive head. Do not substitute another person. " + IDENTITY_RULES
+        "Transform this exact photograph into a polished group chibi animation scene. Stylize every "
+        "original person consistently with cute proportions and larger expressive heads, while preserving "
+        "the exact number of people, their individual identity cues, age group, hairstyle, clothing, "
+        "relative positions and pose. Do not add, remove, merge or gender-swap anyone. "
+        + IDENTITY_RULES + NEGATIVE_RULES
     ),
 }
 
@@ -114,7 +135,7 @@ async def generate_horde_image(image_data: bytes, style: str) -> bytes:
         "prompt": STYLE_PROMPTS[style],
         "source_image": source_image,
         "source_processing": "img2img",
-        "params": {"width": 512, "height": 512, "steps": 25, "cfg_scale": 7, "denoising_strength": 0.55, "sampler_name": "k_euler", "n": 1},
+        "params": {"width": 512, "height": 512, "steps": 30, "cfg_scale": 7, "denoising_strength": 0.35, "sampler_name": "k_euler", "n": 1},
         "nsfw": False, "censor_nsfw": True, "r2": True, "replacement_filter": True, "dry_run": False,
     }
     timeout = httpx.Timeout(60.0, connect=20.0)
