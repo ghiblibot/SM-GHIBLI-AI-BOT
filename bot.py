@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 import uvicorn
 
 from dotenv import load_dotenv
+from PIL import Image, ImageOps
 import httpx
 from telegram import (
     InlineKeyboardButton,
@@ -128,14 +129,40 @@ STYLE_PROMPTS = {
 
 HORDE_HEADERS = {"apikey": HORDE_API_KEY, "Client-Agent": HORDE_CLIENT_AGENT}
 
+def prepare_horde_source(image_data: bytes) -> tuple[str, int, int]:
+    """Normalize orientation and encode a correctly sized WEBP source for AI Horde."""
+    try:
+        with Image.open(io.BytesIO(image_data)) as opened:
+            source = ImageOps.exif_transpose(opened).convert("RGB")
+            source.thumbnail((768, 768), Image.Resampling.LANCZOS)
+            width = max(64, int(round(source.width / 64)) * 64)
+            height = max(64, int(round(source.height / 64)) * 64)
+            if (width, height) != source.size:
+                source = source.resize((width, height), Image.Resampling.LANCZOS)
+            buffer = io.BytesIO()
+            source.save(buffer, format="WEBP", quality=92, method=5)
+            encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+            return encoded, width, height
+    except Exception as exc:
+        raise ValueError("The uploaded image could not be prepared. Please try another image.") from exc
+
+
 async def generate_horde_image(image_data: bytes, style: str) -> bytes:
-    """Submit an img2img job to AI Horde and retrieve its result."""
-    source_image = base64.b64encode(image_data).decode("ascii")
+    """Submit an aspect-ratio-aware img2img job to AI Horde and retrieve its result."""
+    source_image, width, height = prepare_horde_source(image_data)
     payload = {
         "prompt": STYLE_PROMPTS[style],
         "source_image": source_image,
         "source_processing": "img2img",
-        "params": {"width": 512, "height": 512, "steps": 30, "cfg_scale": 7, "denoising_strength": 0.35, "sampler_name": "k_euler", "n": 1},
+        "params": {
+            "width": width,
+            "height": height,
+            "steps": 30,
+            "cfg_scale": 7,
+            "denoising_strength": 0.42,
+            "sampler_name": "k_euler",
+            "n": 1,
+        },
         "nsfw": False, "censor_nsfw": True, "r2": True, "replacement_filter": True, "dry_run": False,
     }
     timeout = httpx.Timeout(60.0, connect=20.0)
