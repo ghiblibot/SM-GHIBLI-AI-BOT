@@ -43,6 +43,8 @@ log = logging.getLogger("sm-ghibli-ai-bot")
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 HORDE_API_KEY = os.getenv("HORDE_API_KEY", "0000000000").strip() or "0000000000"
 HORDE_API_BASE = "https://aihorde.net/api/v2"
+CLOUDFLARE_IMAGE_WORKER_URL = os.getenv("CLOUDFLARE_IMAGE_WORKER_URL", "").strip().rstrip("/")
+CLOUDFLARE_IMAGE_WORKER_SECRET = os.getenv("CLOUDFLARE_IMAGE_WORKER_SECRET", "").strip()
 HORDE_CLIENT_AGENT = "SM-GHIBLI-AI-BOT:1.0:github.com/ghiblibot/SM-GHIBLI-AI-BOT"
 SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "akifahmmed12_2_0").strip().lstrip("@")
 HORDE_MAX_WAIT_SECONDS = int(os.getenv("HORDE_MAX_WAIT_SECONDS", "900"))
@@ -145,6 +147,63 @@ def prepare_horde_source(image_data: bytes) -> tuple[str, int, int]:
             return encoded, width, height
     except Exception as exc:
         raise ValueError("The uploaded image could not be prepared. Please try another image.") from exc
+
+
+def prepare_cloudflare_source(image_data: bytes) -> tuple[bytes, int, int]:
+    """Prepare a correctly oriented reference image under the model's 512px input limit."""
+    try:
+        with Image.open(io.BytesIO(image_data)) as opened:
+            source = ImageOps.exif_transpose(opened).convert("RGB")
+            source.thumbnail((511, 511), Image.Resampling.LANCZOS)
+            input_width, input_height = source.size
+            scale = 768 / max(input_width, input_height)
+            width = max(256, int(round((input_width * scale) / 64)) * 64)
+            height = max(256, int(round((input_height * scale) / 64)) * 64)
+            buffer = io.BytesIO()
+            source.save(buffer, format="PNG", optimize=True)
+            return buffer.getvalue(), width, height
+    except Exception as exc:
+        raise ValueError("The uploaded image could not be prepared. Please try another image.") from exc
+
+
+async def generate_cloudflare_image(image_data: bytes, style: str) -> bytes:
+    """Generate a fast reference-image edit through the secured Cloudflare Workers AI proxy."""
+    if not CLOUDFLARE_IMAGE_WORKER_URL or not CLOUDFLARE_IMAGE_WORKER_SECRET:
+        raise RuntimeError("Cloudflare image worker is not configured.")
+    source, width, height = prepare_cloudflare_source(image_data)
+    timeout = httpx.Timeout(150.0, connect=20.0)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as session:
+        response = await session.post(
+            CLOUDFLARE_IMAGE_WORKER_URL,
+            headers={"Authorization": f"Bearer {CLOUDFLARE_IMAGE_WORKER_SECRET}"},
+            data={"prompt": STYLE_PROMPTS[style], "width": str(width), "height": str(height)},
+            files={"image": ("source.png", source, "image/png")},
+        )
+        if response.status_code != 200:
+            raise RuntimeError(
+                f"Cloudflare image worker failed ({response.status_code}): {response.text[:300]}"
+            )
+        if not response.headers.get("content-type", "").startswith("image/") or not response.content:
+            raise RuntimeError("Cloudflare image worker returned an invalid image response.")
+        return response.content
+
+
+async def generate_image(image_data: bytes, style: str) -> bytes:
+    """Prefer fast Cloudflare image editing; fall back to AI Horde if unavailable."""
+    if CLOUDFLARE_IMAGE_WORKER_URL and CLOUDFLARE_IMAGE_WORKER_SECRET:
+        try:
+            started = time.monotonic()
+            generated = await generate_cloudflare_image(image_data, style)
+            log.info("Cloudflare image generation completed in %.1fs", time.monotonic() - started)
+            return generated
+        except Exception:
+            log.exception("Cloudflare image generation failed; falling back to AI Horde")
+    else:
+        log.info("Cloudflare image worker is not configured; using AI Horde fallback")
+    started = time.monotonic()
+    generated = await generate_horde_image(image_data, style)
+    log.info("AI Horde image generation completed in %.1fs", time.monotonic() - started)
+    return generated
 
 
 async def generate_horde_image(image_data: bytes, style: str) -> bytes:
@@ -412,7 +471,7 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         )
         try:
             image_data, filename, mime_type = await get_image_bytes(update, context)
-            generated = await generate_horde_image(image_data, style)
+            generated = await generate_image(image_data, style)
             progress_stop.set()
             await progress_task
             await status_message.edit_text(
