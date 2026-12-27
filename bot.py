@@ -197,7 +197,7 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         source.name = "user-photo.jpg"
 
         result = await client.images.edit(
-            model="gpt-image-1",
+            model="gpt-image-2.6-flare",
             image=source,
             prompt=STYLE_PROMPTS[style],
             size="1024x1024",
