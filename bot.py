@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 import uvicorn
 
 from dotenv import load_dotenv
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageStat
 import httpx
 from telegram import (
     InlineKeyboardButton,
@@ -160,6 +160,58 @@ STYLE_PROMPTS = {
 
 HORDE_HEADERS = {"apikey": HORDE_API_KEY, "Client-Agent": HORDE_CLIENT_AGENT}
 
+def analyze_photo_sensor(image_data: bytes) -> str:
+    """Lightweight local photo preflight; does not call an external vision API."""
+    try:
+        with Image.open(io.BytesIO(image_data)) as opened:
+            image = ImageOps.exif_transpose(opened).convert("RGB")
+            width, height = image.size
+            sample = image.copy()
+            sample.thumbnail((256, 256), Image.Resampling.LANCZOS)
+            stats = ImageStat.Stat(sample)
+            brightness = sum(stats.mean) / 3
+            contrast = sum(stats.stddev) / 3
+            ratio = width / max(height, 1)
+            notes = [f"Source dimensions: {width}x{height}.", f"Aspect ratio: {ratio:.2f}."]
+            if brightness < 65:
+                notes.append("Source is dark; gently lift shadows and preserve highlights.")
+            elif brightness > 205:
+                notes.append("Source is bright; protect highlight detail and avoid washed-out colors.")
+            else:
+                notes.append("Preserve the source's natural light direction and exposure.")
+            if contrast < 28:
+                notes.append("Add gentle tonal separation without harsh clipping.")
+            elif contrast > 78:
+                notes.append("Retain shadow and highlight detail in this high-contrast source.")
+            if ratio > 1.35:
+                notes.append("Landscape framing: preserve the full horizontal scene and edge subjects.")
+            elif ratio < 0.75:
+                notes.append("Portrait framing: preserve vertical framing and headroom.")
+            else:
+                notes.append("Preserve the original balanced framing.")
+            if min(width, height) < 512:
+                notes.append("Source resolution is limited; avoid inventing fine details.")
+            return "LOCAL PHOTO SENSOR NOTES (technical analysis only; identify the actual subject from the image): " + " ".join(notes)
+    except Exception as exc:
+        log.warning("Local photo sensor could not analyze source: %s", exc)
+        return "Inspect the uploaded image directly and preserve its real subjects and composition."
+
+
+def validate_generated_image(image_data: bytes) -> bytes:
+    """Reject corrupt or unsupported image outputs before delivery."""
+    try:
+        with Image.open(io.BytesIO(image_data)) as image:
+            image.verify()
+        with Image.open(io.BytesIO(image_data)) as image:
+            if image.width < 256 or image.height < 256:
+                raise ValueError("Generated image is too small.")
+            if image.format not in {"PNG", "JPEG", "WEBP"}:
+                raise ValueError("Unsupported generated image format.")
+        return image_data
+    except Exception as exc:
+        raise RuntimeError("The image model returned an invalid or damaged image. Please try again.") from exc
+
+
 def prepare_horde_source(image_data: bytes) -> tuple[str, int, int]:
     """Normalize orientation and encode a correctly sized WEBP source for AI Horde."""
     try:
@@ -205,7 +257,7 @@ async def generate_cloudflare_image(image_data: bytes, style: str) -> bytes:
         response = await session.post(
             CLOUDFLARE_IMAGE_WORKER_URL,
             headers={"Authorization": f"Bearer {CLOUDFLARE_IMAGE_WORKER_SECRET}"},
-            data={"prompt": STYLE_PROMPTS[style], "width": str(width), "height": str(height)},
+            data={"prompt": STYLE_PROMPTS[style] + "\n\n" + analyze_photo_sensor(image_data), "width": str(width), "height": str(height)},
             files={"image": ("source.png", source, "image/png")},
         )
         if response.status_code != 200:
@@ -214,7 +266,7 @@ async def generate_cloudflare_image(image_data: bytes, style: str) -> bytes:
             )
         if not response.headers.get("content-type", "").startswith("image/") or not response.content:
             raise RuntimeError("Cloudflare image worker returned an invalid image response.")
-        return response.content
+        return validate_generated_image(response.content)
 
 
 async def generate_image(image_data: bytes, style: str) -> bytes:
@@ -224,7 +276,7 @@ async def generate_image(image_data: bytes, style: str) -> bytes:
             started = time.monotonic()
             generated = await generate_cloudflare_image(image_data, style)
             log.info("Cloudflare image generation completed in %.1fs", time.monotonic() - started)
-            return generated
+            return validate_generated_image(generated)
         except Exception:
             log.exception("Cloudflare image generation failed; falling back to AI Horde")
     else:
@@ -232,14 +284,14 @@ async def generate_image(image_data: bytes, style: str) -> bytes:
     started = time.monotonic()
     generated = await generate_horde_image(image_data, style)
     log.info("AI Horde image generation completed in %.1fs", time.monotonic() - started)
-    return generated
+    return validate_generated_image(generated)
 
 
 async def generate_horde_image(image_data: bytes, style: str) -> bytes:
     """Submit an aspect-ratio-aware img2img job to AI Horde and retrieve its result."""
     source_image, width, height = prepare_horde_source(image_data)
     payload = {
-        "prompt": STYLE_PROMPTS[style],
+        "prompt": STYLE_PROMPTS[style] + "\n\n" + analyze_photo_sensor(image_data),
         "source_image": source_image,
         "source_processing": "img2img",
         "params": {
