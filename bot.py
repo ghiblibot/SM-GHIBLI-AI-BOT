@@ -73,6 +73,18 @@ BUTTON_ROWS = [
     ["🆘 SUPPORT"],
 ]
 
+CARTOON_OUTPUT_RULES = (
+    "MANDATORY GLOBAL OUTPUT RULE: The final result MUST be a fully illustrated CARTOON / ANIMATED ART image, "
+    "never ordinary photo retouching and never photorealism. Cartoonize every visible part of the image, including "
+    "all people, faces, hair, clothes, objects and the entire background, in ONE consistent chosen illustration style. "
+    "Faces must be illustrated too; absolutely no realistic photographic face or skin texture pasted onto cartoon bodies. "
+    "Aim for polished professional animated-film artwork with attractive expressive faces, clean eyes, correct anatomy, "
+    "crisp details, beautiful harmonious colors, soft cinematic lighting and a carefully finished background. "
+    "Preserve the source people and composition as closely as the model allows. The selected style determines the exact "
+    "cartoon technique; do not drift into another style. The first Ghibli Art X Bot reference is the quality target: "
+    "clean, charming, refined, coherent and beautiful, not distorted, blurry, inconsistent or crude. "
+)
+
 IDENTITY_RULES = (
     "STRICT SOURCE-IMAGE PRESERVATION: create a faithful cartoon restyling of the exact uploaded scene, "
     "not a reinterpretation and not a newly invented cast. Preserve EVERY original person individually. "
@@ -97,15 +109,14 @@ NEGATIVE_RULES = (
 )
 STYLE_PROMPTS = {
     "Auto Professional": (
-        "STYLE BRIEF — AUTO PROFESSIONAL PHOTO EDIT. Act as a senior professional photo retoucher and visual art director. "
-        "First inspect the uploaded image and identify its actual subject category: portrait, family/group, pet, product, food, vehicle, building, landscape, artwork or another object. "
-        "Choose the most suitable professional treatment for that category instead of forcing every image into a cartoon style. "
-        "For portraits and people, refine exposure, white balance, skin tone, lighting, contrast, color harmony, local detail and background separation while keeping natural skin texture. "
-        "For products, food, vehicles, buildings and landscapes, improve material detail, clean edges, color accuracy, lighting and visual presentation without changing the real product or scene. "
-        "Use tasteful cinematic polish, balanced highlights and shadows, realistic depth, clean composition and premium commercial-retouching quality. "
-        "Do not add fantasy elements, anime eyes, chibi proportions, painted textures or arbitrary objects unless they already exist in the source. "
-        "The result must look like a carefully edited version of the same photograph, not a different photo. "
-        + IDENTITY_RULES + NEGATIVE_RULES
+        "STYLE BRIEF — AUTO PROFESSIONAL CARTOON ART. Create a premium, polished 2D anime-cartoon illustration "
+        "of the exact uploaded photograph, like a beautifully finished animated-film frame. Use refined clean outlines, "
+        "expressive but recognizable illustrated faces, elegant simplified shapes, soft painterly shading, detailed hair "
+        "and clothing, harmonious rich colors, gentle cinematic lighting and a fully illustrated background. "
+        "This is NOT photo retouching: do not preserve photographic skin texture and do not leave any part photorealistic. "
+        "Every person, face, object and background element must become part of the same coherent professional cartoon artwork. "
+        "Do not turn the result into Ghibli-specific watercolor unless Ghibli style is selected; Auto Professional has its own "
+        "premium anime-cartoon finish. " + IDENTITY_RULES + NEGATIVE_RULES
     ),
     "Ghibli-inspired": (
         "STYLE BRIEF — HAND-PAINTED GHIBLI-INSPIRED ANIMATED FILM ART. Transform the complete source photograph into a coherent, beautiful 2D hand-drawn animated-film frame. "
@@ -257,7 +268,7 @@ async def generate_cloudflare_image(image_data: bytes, style: str) -> bytes:
         response = await session.post(
             CLOUDFLARE_IMAGE_WORKER_URL,
             headers={"Authorization": f"Bearer {CLOUDFLARE_IMAGE_WORKER_SECRET}"},
-            data={"prompt": STYLE_PROMPTS[style] + "\n\n" + analyze_photo_sensor(image_data), "width": str(width), "height": str(height)},
+            data={"prompt": CARTOON_OUTPUT_RULES + "\n\n" + STYLE_PROMPTS[style] + "\n\n" + analyze_photo_sensor(image_data), "width": str(width), "height": str(height)},
             files={"image": ("source.png", source, "image/png")},
         )
         if response.status_code != 200:
@@ -291,7 +302,7 @@ async def generate_horde_image(image_data: bytes, style: str) -> bytes:
     """Submit an aspect-ratio-aware img2img job to AI Horde and retrieve its result."""
     source_image, width, height = prepare_horde_source(image_data)
     payload = {
-        "prompt": STYLE_PROMPTS[style] + "\n\n" + analyze_photo_sensor(image_data),
+        "prompt": CARTOON_OUTPUT_RULES + "\n\n" + STYLE_PROMPTS[style] + "\n\n" + analyze_photo_sensor(image_data),
         "source_image": source_image,
         "source_processing": "img2img",
         "params": {
@@ -355,9 +366,9 @@ def main_keyboard() -> ReplyKeyboardMarkup:
 def prompt_message(style: str) -> str:
     if style == "Auto Professional":
         return (
-            "🚀 AUTO PROFESSIONAL EDIT\n\n"
-            "Send any photo—portrait, group, family, pet, product, vehicle, food, building or landscape. "
-            "I'll enhance it with a polished professional finish while keeping the original subject and scene. ✨\n\n"
+            "🚀 AUTO PROFESSIONAL CARTOON\n\n"
+            "Send your photo and I'll transform the complete image into polished professional anime-cartoon art. "
+            "Faces, people and background will all become one consistent cartoon illustration. ✨\n\n"
             "Upload your photo to begin:"
         )
     if style == "Ghibli-inspired":
@@ -414,7 +425,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         context.user_data.pop(key, None)
     await update.effective_message.reply_text(
         "👋 Welcome to SM Ghibli AI Bot!\n\n"
-        "Upload any photo and choose AUTO PROFESSIONAL EDIT for an automatic polished edit, "
+        "Upload any photo and choose AUTO PROFESSIONAL EDIT for a professional cartoon transformation, "
         "or select another artistic style below. ✨",
         reply_markup=main_keyboard(),
     )
@@ -456,7 +467,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
 
     await update.effective_message.reply_text(
-        "ℹ️ Please choose AUTO PROFESSIONAL EDIT or an artistic style, then send your photo.",
+        "ℹ️ Please choose a cartoon style, then send your photo. Every style creates cartoon artwork.",
         reply_markup=main_keyboard(),
     )
 
