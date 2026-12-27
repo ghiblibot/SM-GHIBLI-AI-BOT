@@ -292,10 +292,10 @@ def progress_message(percent: int, detail: str = "AI is creating your artwork") 
     filled = percent // 10
     bar = "🟩" * filled + "⬜" * (10 - filled)
     return (
-        "🎨 SM GHIBLI AI — PHOTO GENERATION\\n\\n"
-        f"⏳ {detail}\\n"
-        f"{bar}\\n"
-        f"📊 Estimated progress: {percent}%\\n\\n"
+        "🎨 SM GHIBLI AI — PHOTO GENERATION\n\n"
+        f"⏳ {detail}\n"
+        f"{bar}\n"
+        f"📊 Estimated progress: {percent}%\n\n"
         "ℹ️ Progress is an estimate, not a live measurement from the AI service."
     )
 
