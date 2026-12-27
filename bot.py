@@ -345,7 +345,8 @@ def get_user_locks(context: ContextTypes.DEFAULT_TYPE) -> dict[int, asyncio.Lock
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    context.user_data.pop("selected_style", None)
+    for key in ("selected_style", "prompt_style", "style_prompt_message_id"):
+        context.user_data.pop(key, None)
     await update.effective_message.reply_text(
         "👋 Welcome to SM Ghibli AI Bot!\n\n"
         "Upload any photo and choose AUTO PROFESSIONAL EDIT for an automatic polished edit, "
@@ -355,7 +356,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    context.user_data.pop("selected_style", None)
+    for key in ("selected_style", "prompt_style", "style_prompt_message_id"):
+        context.user_data.pop(key, None)
     await update.effective_message.reply_text(
         "🛑 Current photo selection cancelled. Choose a style whenever you're ready.",
         reply_markup=main_keyboard(),
@@ -380,10 +382,12 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     style = STYLE_BUTTONS.get(message_text)
     if style:
         context.user_data["selected_style"] = style
-        await update.effective_message.reply_text(
+        context.user_data["prompt_style"] = style
+        prompt = await update.effective_message.reply_text(
             prompt_message(style),
             reply_markup=main_keyboard(),
         )
+        context.user_data["style_prompt_message_id"] = prompt.message_id
         return
 
     await update.effective_message.reply_text(
@@ -467,7 +471,13 @@ async def update_progress(status_message: Any, started_at: float, stop_event: as
 
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user = update.effective_user
+    message = update.effective_message
+    # A photo can be sent normally or as a Telegram reply to the bot's style prompt.
+    # In either case, start immediately using the style selected by the user.
     style = context.user_data.get("selected_style")
+    replied_to = message.reply_to_message
+    if replied_to and replied_to.message_id == context.user_data.get("style_prompt_message_id"):
+        style = context.user_data.get("prompt_style") or style
     if not style:
         await update.effective_message.reply_text(
             "📸 First choose one of the photo styles from the menu.",
@@ -520,7 +530,8 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
                     caption=f"✨ Your {style} photo is ready!",
                     reply_markup=main_keyboard(),
                 )
-                context.user_data.pop("selected_style", None)
+                for key in ("selected_style", "prompt_style", "style_prompt_message_id"):
+                    context.user_data.pop(key, None)
                 await status_message.delete()
         except ValueError as exc:
             await status_message.edit_text(f"⚠️ {exc}")
@@ -569,7 +580,8 @@ async def verify_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             reply_markup=main_keyboard(),
         )
         pending.pop(user_id, None)
-        context.user_data.pop("selected_style", None)
+        for key in ("selected_style", "prompt_style", "style_prompt_message_id"):
+            context.user_data.pop(key, None)
     except Exception:
         log.exception("Could not deliver pending image to user %s", user_id)
         await context.bot.send_message(
