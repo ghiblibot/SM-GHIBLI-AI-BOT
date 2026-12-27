@@ -242,6 +242,54 @@ async def get_image_bytes(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     return image_data, filename, mime_type
 
 
+def progress_message(percent: int, detail: str = "AI is creating your artwork") -> str:
+    # This is an estimated progress indicator; the image API does not expose real percentages.
+    percent = max(1, min(99, int(percent)))
+    filled = percent // 10
+    bar = "🟩" * filled + "⬜" * (10 - filled)
+    return (
+        "🎨 SM GHIBLI AI — PHOTO GENERATION\\n\\n"
+        f"⏳ {detail}\\n"
+        f"{bar}\\n"
+        f"📊 Estimated progress: {percent}%\\n\\n"
+        "ℹ️ Progress is an estimate, not a live measurement from the AI service."
+    )
+
+
+async def update_progress(status_message: Any, started_at: float, stop_event: asyncio.Event) -> None:
+    stages = [
+        (15, "Preparing your original photo..."),
+        (35, "Sending your photo to the AI..."),
+        (55, "Creating the artwork..."),
+        (75, "Refining image details..."),
+        (90, "Finalizing your artwork..."),
+    ]
+    last_percent = 0
+    while not stop_event.is_set():
+        elapsed = time.monotonic() - started_at
+        # Smooth, time-based estimate that intentionally stops at 90% until the API returns.
+        percent = min(90, 15 + int(elapsed // 5) * 5)
+        detail = stages[0][1]
+        for threshold, label in stages:
+            if percent >= threshold:
+                detail = label
+        if percent != last_percent:
+            try:
+                await status_message.edit_text(
+                    progress_message(percent, detail),
+                    reply_markup=InlineKeyboardMarkup([[
+                        InlineKeyboardButton("📊 VIEW PROGRESS", callback_data="view_progress")
+                    ]]),
+                )
+                last_percent = percent
+            except TelegramError:
+                log.debug("Progress message update skipped", exc_info=True)
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=4)
+        except asyncio.TimeoutError:
+            pass
+
+
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user = update.effective_user
     style = context.user_data.get("selected_style")
@@ -267,7 +315,14 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
     async with lock:
         status_message = await update.effective_message.reply_text(
-            "⏳ Editing your original photo. I'll preserve your likeness as closely as possible..."
+            progress_message(5, "Starting your photo edit..."),
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("📊 VIEW PROGRESS", callback_data="view_progress")
+            ]]),
+        )
+        progress_stop = asyncio.Event()
+        progress_task = asyncio.create_task(
+            update_progress(status_message, time.monotonic(), progress_stop)
         )
         try:
             image_data, filename, mime_type = await get_image_bytes(update, context)
@@ -281,6 +336,11 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             if not result.data or not result.data[0].b64_json:
                 raise RuntimeError("The image API returned no image data.")
             generated = base64.b64decode(result.data[0].b64_json, validate=True)
+            progress_stop.set()
+            await progress_task
+            await status_message.edit_text(
+                progress_message(100, "Your artwork has been generated!"),
+            )
 
             missing = await missing_channels(context.bot, user.id)
             if missing:
@@ -309,6 +369,14 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             await status_message.edit_text(
                 "❌ Sorry, the photo could not be edited right now. Please try again later."
             )
+        finally:
+            progress_stop.set()
+            if not progress_task.done():
+                progress_task.cancel()
+                try:
+                    await progress_task
+                except asyncio.CancelledError:
+                    pass
 
 
 async def verify_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -351,6 +419,14 @@ async def verify_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         )
 
 
+async def view_progress_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer(
+        "📊 The displayed percentage is an estimate. The AI service does not provide exact live progress.",
+        show_alert=True,
+    )
+
+
 async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     log.error("Unhandled Telegram bot error", exc_info=context.error)
 
@@ -367,6 +443,7 @@ def build_telegram_application() -> Application:
     telegram_app.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, handle_photo))
     telegram_app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
     telegram_app.add_handler(CallbackQueryHandler(verify_callback, pattern="^verify_join$"))
+    telegram_app.add_handler(CallbackQueryHandler(view_progress_callback, pattern="^view_progress$"))
     telegram_app.add_error_handler(error_handler)
     return telegram_app
 
