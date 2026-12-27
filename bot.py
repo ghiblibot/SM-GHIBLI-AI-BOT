@@ -2,9 +2,16 @@ import asyncio
 import base64
 import io
 import logging
+import hashlib
+import hmac
 import os
 import time
 from typing import Any
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+import uvicorn
 
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
@@ -348,22 +355,74 @@ async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE) -> N
     log.error("Unhandled Telegram bot error", exc_info=context.error)
 
 
-def main() -> None:
+def build_telegram_application() -> Application:
     if not BOT_TOKEN:
         raise RuntimeError("BOT_TOKEN environment variable is required")
     if not OPENAI_API_KEY:
         log.warning("OPENAI_API_KEY is missing; image editing is disabled until configured")
 
-    app = Application.builder().token(BOT_TOKEN).build()
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("cancel", cancel))
-    app.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, handle_photo))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
-    app.add_handler(CallbackQueryHandler(verify_callback, pattern="^verify_join$"))
-    app.add_error_handler(error_handler)
-    log.info("SM Ghibli AI Bot starting with long polling")
-    app.run_polling(allowed_updates=Update.ALL_TYPES)
+    telegram_app = Application.builder().token(BOT_TOKEN).build()
+    telegram_app.add_handler(CommandHandler("start", start))
+    telegram_app.add_handler(CommandHandler("cancel", cancel))
+    telegram_app.add_handler(MessageHandler(filters.PHOTO | filters.Document.IMAGE, handle_photo))
+    telegram_app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
+    telegram_app.add_handler(CallbackQueryHandler(verify_callback, pattern="^verify_join$"))
+    telegram_app.add_error_handler(error_handler)
+    return telegram_app
+
+
+WEBHOOK_PATH = "/telegram-webhook"
+WEBHOOK_SECRET = hashlib.sha256(BOT_TOKEN.encode("utf-8")).hexdigest() if BOT_TOKEN else ""
+telegram_application = None
+
+
+@asynccontextmanager
+async def lifespan(web_app: FastAPI):
+    global telegram_application
+    telegram_application = build_telegram_application()
+    await telegram_application.initialize()
+    await telegram_application.start()
+
+    hostname = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
+    if not hostname:
+        raise RuntimeError("RENDER_EXTERNAL_HOSTNAME is missing")
+    webhook_url = f"https://{hostname}{WEBHOOK_PATH}"
+    await telegram_application.bot.set_webhook(
+        url=webhook_url,
+        secret_token=WEBHOOK_SECRET,
+        allowed_updates=Update.ALL_TYPES,
+    )
+    log.info("Telegram webhook configured: %s", webhook_url)
+    yield
+    await telegram_application.stop()
+    await telegram_application.shutdown()
+
+
+app = FastAPI(lifespan=lifespan)
+
+
+@app.get("/healthz")
+async def healthz():
+    return {"status": "ok", "service": "sm-ghibli-ai-bot"}
+
+
+@app.post(WEBHOOK_PATH)
+async def telegram_webhook(request: Request):
+    supplied_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    if not hmac.compare_digest(supplied_secret, WEBHOOK_SECRET):
+        raise HTTPException(status_code=403, detail="Invalid webhook secret")
+    if telegram_application is None:
+        raise HTTPException(status_code=503, detail="Bot is starting")
+    try:
+        payload = await request.json()
+        update = Update.de_json(payload, telegram_application.bot)
+        await telegram_application.update_queue.put(update)
+    except Exception:
+        log.exception("Could not process incoming Telegram update")
+        raise HTTPException(status_code=400, detail="Invalid Telegram update")
+    return JSONResponse({"ok": True})
 
 
 if __name__ == "__main__":
-    main()
+    port = int(os.getenv("PORT", "10000"))
+    uvicorn.run("bot:app", host="0.0.0.0", port=port)
