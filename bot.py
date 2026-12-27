@@ -59,6 +59,7 @@ CHANNELS = [
 ]
 
 STYLE_BUTTONS = {
+    "🚀 AUTO PROFESSIONAL EDIT": "Auto Professional",
     "🎨 CREATE GHIBLI PHOTO": "Ghibli-inspired",
     "✨ CREATE 3D ANIME PHOTO": "3D Anime",
     "🖌️ CREATE WATERCOLOR PHOTO": "Watercolor",
@@ -66,9 +67,10 @@ STYLE_BUTTONS = {
     "🥰 CREATE CHIBI PHOTO": "Chibi",
 }
 BUTTON_ROWS = [
-    ["🎨 CREATE GHIBLI PHOTO", "✨ CREATE 3D ANIME PHOTO"],
-    ["🖌️ CREATE WATERCOLOR PHOTO", "🌟 CREATE FANTASY PHOTO"],
-    ["🥰 CREATE CHIBI PHOTO", "🆘 SUPPORT"],
+    ["🚀 AUTO PROFESSIONAL EDIT", "🎨 CREATE GHIBLI PHOTO"],
+    ["✨ CREATE 3D ANIME PHOTO", "🖌️ CREATE WATERCOLOR PHOTO"],
+    ["🌟 CREATE FANTASY PHOTO", "🥰 CREATE CHIBI PHOTO"],
+    ["🆘 SUPPORT"],
 ]
 
 IDENTITY_RULES = (
@@ -94,6 +96,19 @@ NEGATIVE_RULES = (
     "inconsistent art style, messy composition, text, watermark, logo, low quality, jpeg artifacts"
 )
 STYLE_PROMPTS = {
+    "Auto Professional": (
+        "Professionally enhance and creatively restyle this exact uploaded image into a polished, "
+        "premium-quality visual suitable for a professional portfolio or social media. First identify "
+        "the main subject and preserve what the image actually contains: people, animals, products, "
+        "vehicles, buildings, landscapes, food, artwork or objects. Keep the same subject identities, "
+        "exact visible subject count, defining features, natural proportions, pose, placement, clothing "
+        "or surface details, and original scene composition. Do not invent, remove, duplicate, merge, "
+        "or replace subjects. Improve lighting, exposure, contrast, color grading, clarity, depth, "
+        "background harmony and fine details with tasteful cinematic polish. Make the result look "
+        "intentional, clean, realistic-to-the-source and professionally finished; avoid excessive "
+        "filters, plastic skin, artificial details, text, logos and watermarks. " 
+        + IDENTITY_RULES + NEGATIVE_RULES
+    ),
     "Ghibli-inspired": (
         "Transform this exact photograph into a beautiful, hand-painted 2D animated feature-film scene. "
         "Use richly painted natural backgrounds, soft watercolor-like textures, warm cinematic sunlight, "
@@ -273,6 +288,13 @@ def main_keyboard() -> ReplyKeyboardMarkup:
 
 
 def prompt_message(style: str) -> str:
+    if style == "Auto Professional":
+        return (
+            "🚀 AUTO PROFESSIONAL EDIT\n\n"
+            "Send any photo—portrait, group, family, pet, product, vehicle, food, building or landscape. "
+            "I'll enhance it with a polished professional finish while keeping the original subject and scene. ✨\n\n"
+            "Upload your photo to begin:"
+        )
     if style == "Ghibli-inspired":
         return (
             "🎨 Ghibli Art Creation\n\n"
@@ -326,7 +348,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     context.user_data.pop("selected_style", None)
     await update.effective_message.reply_text(
         "👋 Welcome to SM Ghibli AI Bot!\n\n"
-        "Choose one of the five photo styles below, then upload your original photo. ✨",
+        "Upload any photo and choose AUTO PROFESSIONAL EDIT for an automatic polished edit, "
+        "or select another artistic style below. ✨",
         reply_markup=main_keyboard(),
     )
 
@@ -364,7 +387,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
 
     await update.effective_message.reply_text(
-        "ℹ️ Please choose a photo style from the menu, then send your photo.",
+        "ℹ️ Please choose AUTO PROFESSIONAL EDIT or an artistic style, then send your photo.",
         reply_markup=main_keyboard(),
     )
 
